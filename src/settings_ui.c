@@ -131,6 +131,7 @@ void xdi_settings_open(xdi_settings_ui_t *s) {
 
     s->win = XCreateSimpleWindow(s->dpy, root, wx, wy,
                                  XDI_SETTINGS_W, XDI_SETTINGS_H, 0, 0, 0x101014);
+    if (s->win == None) return;
     XStoreName(s->dpy, s->win, "xdynamicisland Settings");
     XClassHint ch = {.res_name = "xdynamicisland-settings", .res_class = "xdynamicisland"};
     XSetClassHint(s->dpy, s->win, &ch);
@@ -146,7 +147,8 @@ void xdi_settings_open(xdi_settings_ui_t *s) {
 
     XSetWMProtocols(s->dpy, s->win, &s->atom_wm_delete, 1);
     XSelectInput(s->dpy, s->win,
-                 ExposureMask | ButtonPressMask | PointerMotionMask | LeaveWindowMask | KeyPressMask);
+                 ExposureMask | ButtonPressMask | PointerMotionMask |
+                 LeaveWindowMask | KeyPressMask | StructureNotifyMask);
 
     s->xlib_surf = cairo_xlib_surface_create(s->dpy, s->win,
                                              DefaultVisual(s->dpy, s->screen),
@@ -172,6 +174,11 @@ static int row_at_y(int y) {
 bool xdi_settings_handle_event(xdi_settings_ui_t *s, const XEvent *ev) {
     if (!s || !s->open || ev->xany.window != s->win) return false;
 
+    if (ev->type == DestroyNotify) {
+        s->win = None;
+        xdi_settings_close(s);
+        return false;
+    }
     if (ev->type == ClientMessage && (Atom)ev->xclient.data.l[0] == s->atom_wm_delete) {
         xdi_settings_close(s);
         return false;

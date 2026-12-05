@@ -14,7 +14,7 @@
 
 [![Language: C11](https://img.shields.io/badge/Language-C11-blue?style=flat-square&logo=c)](Makefile)
 [![Platform: Linux X11](https://img.shields.io/badge/Platform-Linux%20X11-black?style=flat-square&logo=linux)](README.md)
-[![Unit Tests](https://img.shields.io/badge/Unit%20Tests-12%2F12%20Passing-brightgreen?style=flat-square)](tests/test_all.c)
+[![Unit Tests](https://img.shields.io/badge/Unit%20Tests-13%2F13%20Passing-brightgreen?style=flat-square)](tests/test_all.c)
 [![Sanitizers](https://img.shields.io/badge/ASan%20%2B%20UBSan-Verified-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![Static Analysis](https://img.shields.io/badge/Static%20Analysis-cppcheck-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![Binary Size](https://img.shields.io/badge/Stripped%20Binary-~208%20KB-blueviolet?style=flat-square)](#performance--footprint)
@@ -27,7 +27,7 @@
 
 ## One-Line Install
 
-Download the prebuilt portable `x86_64` binary directly to `/usr/local/bin/xdynamicisland` using **`doas`** *(default — see [how to install OpenDoas](https://github.com/Duncaen/OpenDoas#installation) or the [Arch Wiki `doas` guide](https://wiki.archlinux.org/title/Doas))*:
+Download the prebuilt portable `x86_64` binary directly to `/usr/local/bin/xdynamicisland` using **`doas`** *(default — see [how to install OpenDoas](https://github.com/Duncaen/OpenDoas#installation) or the [Arch Wiki `doas` guide](https://wiki.archlinux.org/title/Doas))* :
 
 ```bash
 doas curl -fsSL https://github.com/MANICX100/xdynamicisland/releases/latest/download/xdynamicisland-linux-x86_64 -o /usr/local/bin/xdynamicisland && doas chmod +x /usr/local/bin/xdynamicisland
@@ -201,7 +201,7 @@ git clone https://github.com/MANICX100/xdynamicisland.git
 cd xdynamicisland
 
 make release       # Build -O3 -flto stripped binary (~208 KB)
-make test          # Run 12-test unit test suite
+make test          # Run 13-test unit test suite
 make sanitize      # Run tests with ASan + UBSan (requires clang or libasan)
 doas make install  # Install to /usr/local/bin/xdynamicisland (or: sudo make install)
 ```
@@ -228,6 +228,7 @@ src/
 
 ---
 
-## License
+## Changelog & License
 
-Released under the [MIT License](LICENSE).
+- See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+- Released under the [MIT License](LICENSE).

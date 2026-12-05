@@ -63,6 +63,8 @@ typedef struct {
     bool window_is_override;
     Atom atom_cm;
     Atom atom_wm_type;
+    Atom atom_wm_type_dock;
+    Atom atom_wm_type_utility;
     Atom atom_wm_state;
     Atom atom_state_above;
     Atom atom_state_sticky;

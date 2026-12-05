@@ -268,7 +268,7 @@ bool xdi_art_poll(xdi_art_loader_t *art) {
     }
     art->has_dominant = false;
 
-    if (rgba && w > 0 && h > 0) {
+    if (rgba && art->current_url[0] != '\0' && w > 0 && h > 0 && w <= 4096 && h <= 4096) {
         uint32_t dom = 0;
         if (extract_vibrant_color(rgba, w, h, &dom)) {
             art->dominant_rgb = dom;
@@ -292,38 +292,47 @@ bool xdi_art_poll(xdi_art_loader_t *art) {
         cairo_surface_t *src = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
         unsigned char *dst_data = cairo_image_surface_get_data(src);
         int stride = cairo_image_surface_get_stride(src);
-
-        for (int y = 0; y < h; y++) {
-            uint32_t *row = (uint32_t *)(dst_data + y * stride);
-            const unsigned char *srow = rgba + (size_t)y * (size_t)w * 4;
-            for (int x = 0; x < w; x++) {
-                uint32_t r = srow[x * 4 + 0];
-                uint32_t g = srow[x * 4 + 1];
-                uint32_t b = srow[x * 4 + 2];
-                uint32_t a = srow[x * 4 + 3];
-                if (a < 255) {
-                    r = (r * a) / 255;
-                    g = (g * a) / 255;
-                    b = (b * a) / 255;
-                }
-                row[x] = (a << 24) | (r << 16) | (g << 8) | b;
-            }
-        }
-        cairo_surface_mark_dirty(src);
-        stbi_image_free(rgba);
-
-        if (dw != w || dh != h) {
-            cairo_surface_t *scaled = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, dw, dh);
-            cairo_t *cr = cairo_create(scaled);
-            cairo_scale(cr, (double)dw / (double)w, (double)dh / (double)h);
-            cairo_set_source_surface(cr, src, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-            cairo_paint(cr);
-            cairo_destroy(cr);
+        if (cairo_surface_status(src) != CAIRO_STATUS_SUCCESS || !dst_data) {
             cairo_surface_destroy(src);
-            art->surface = scaled;
+            stbi_image_free(rgba);
         } else {
-            art->surface = src;
+            for (int y = 0; y < h; y++) {
+                uint32_t *row = (uint32_t *)(dst_data + y * stride);
+                const unsigned char *srow = rgba + (size_t)y * (size_t)w * 4;
+                for (int x = 0; x < w; x++) {
+                    uint32_t r = srow[x * 4 + 0];
+                    uint32_t g = srow[x * 4 + 1];
+                    uint32_t b = srow[x * 4 + 2];
+                    uint32_t a = srow[x * 4 + 3];
+                    if (a < 255) {
+                        r = (r * a) / 255;
+                        g = (g * a) / 255;
+                        b = (b * a) / 255;
+                    }
+                    row[x] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+            cairo_surface_mark_dirty(src);
+            stbi_image_free(rgba);
+
+            if (dw != w || dh != h) {
+                cairo_surface_t *scaled = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, dw, dh);
+                if (cairo_surface_status(scaled) == CAIRO_STATUS_SUCCESS) {
+                    cairo_t *cr = cairo_create(scaled);
+                    cairo_scale(cr, (double)dw / (double)w, (double)dh / (double)h);
+                    cairo_set_source_surface(cr, src, 0, 0);
+                    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+                    cairo_paint(cr);
+                    cairo_destroy(cr);
+                    cairo_surface_destroy(src);
+                    art->surface = scaled;
+                } else {
+                    cairo_surface_destroy(scaled);
+                    art->surface = src;
+                }
+            } else {
+                art->surface = src;
+            }
         }
     } else if (rgba) {
         stbi_image_free(rgba);

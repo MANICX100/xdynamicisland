@@ -187,7 +187,10 @@ static void read_struts(Display *dpy, Window w, Atom atom_strut_partial, Atom at
         XFree(data);
         return;
     }
-    if (data) XFree(data);
+    if (data) {
+        XFree(data);
+        data = NULL;
+    }
 
     if (XGetWindowProperty(dpy, w, atom_strut, 0, 4, False, XA_CARDINAL,
                            &actual_type, &actual_fmt, &nitems, &bytes_after, &data) == Success &&
@@ -195,8 +198,8 @@ static void read_struts(Display *dpy, Window w, Atom atom_strut_partial, Atom at
         unsigned long *s = (unsigned long *)data;
         if (s[2] > 0) *out_top = (int)s[2];
         if (s[3] > 0) *out_bottom = (int)s[3];
-        XFree(data);
     }
+    if (data) XFree(data);
 }
 
 xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
@@ -217,15 +220,21 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
     Window *children = NULL;
     unsigned int nchildren = 0;
     if (!XQueryTree(dpy, root, &r_ret, &p_ret, &children, &nchildren) || !children || nchildren == 0) {
+        if (children) XFree(children);
         XSetErrorHandler(old_handler);
         return empty;
     }
 
-    Atom atom_wtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
-    Atom atom_dock = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
-    Atom atom_strut_p = XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False);
-    Atom atom_strut = XInternAtom(dpy, "_NET_WM_STRUT", False);
-    Atom atom_wm_name = XInternAtom(dpy, "_NET_WM_NAME", False);
+    static Display *cached_dpy = NULL;
+    static Atom atom_wtype = None, atom_dock = None, atom_strut_p = None, atom_strut = None, atom_wm_name = None;
+    if (cached_dpy != dpy) {
+        atom_wtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
+        atom_dock = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
+        atom_strut_p = XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False);
+        atom_strut = XInternAtom(dpy, "_NET_WM_STRUT", False);
+        atom_wm_name = XInternAtom(dpy, "_NET_WM_NAME", False);
+        cached_dpy = dpy;
+    }
 
     xdi_window_info_t *infos = calloc(nchildren, sizeof(xdi_window_info_t));
     int count = 0;

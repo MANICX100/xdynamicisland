@@ -549,9 +549,7 @@ static void apply_ewmh_hints(xdi_ui_t *ui) {
     XChangeProperty(ui->dpy, ui->win, ui->atom_motif_hints, ui->atom_motif_hints,
                     32, PropModeReplace, (unsigned char *)&mhints, 5);
 
-    Atom wtype = XInternAtom(ui->dpy,
-                             ui->cfg->always_on_top ? "_NET_WM_WINDOW_TYPE_DOCK" : "_NET_WM_WINDOW_TYPE_UTILITY",
-                             False);
+    Atom wtype = ui->cfg->always_on_top ? ui->atom_wm_type_dock : ui->atom_wm_type_utility;
     XChangeProperty(ui->dpy, ui->win, ui->atom_wm_type, XA_ATOM, 32,
                     PropModeReplace, (unsigned char *)&wtype, 1);
 
@@ -580,6 +578,14 @@ static void destroy_window_surfaces(xdi_ui_t *ui) {
     ui->surf_h = 0;
 }
 
+static void free_custom_colormap(xdi_ui_t *ui) {
+    if (ui->dpy && ui->depth == 32 && ui->colormap != None &&
+        ui->colormap != DefaultColormap(ui->dpy, ui->screen)) {
+        XFreeColormap(ui->dpy, ui->colormap);
+        ui->colormap = None;
+    }
+}
+
 static bool create_island_window(xdi_ui_t *ui) {
     if (ui->win != None) {
         destroy_window_surfaces(ui);
@@ -587,6 +593,7 @@ static bool create_island_window(xdi_ui_t *ui) {
         ui->win = None;
         ui->mapped = false;
     }
+    free_custom_colormap(ui);
 
     ui->composited = detect_compositor(ui);
     if (ui->composited) {
@@ -626,7 +633,10 @@ static bool create_island_window(xdi_ui_t *ui) {
     ui->win = XCreateWindow(ui->dpy, ui->root, ui->win_x, ui->win_y,
                             (unsigned int)w, (unsigned int)h, 0,
                             ui->depth, InputOutput, ui->visual, mask, &swa);
-    if (ui->win == None) return false;
+    if (ui->win == None) {
+        free_custom_colormap(ui);
+        return false;
+    }
     ui->shape_w = 0;
     ui->shape_h = 0;
     ui->shape_r = 0;
@@ -638,23 +648,25 @@ static bool create_island_window(xdi_ui_t *ui) {
 static void apply_non_composited_shape(xdi_ui_t *ui, int w, int h, double radius) {
     if (ui->composited || ui->win == None || w <= 0 || h <= 0) return;
 
-    Pixmap mask = XCreatePixmap(ui->dpy, ui->win, (unsigned int)w, (unsigned int)h, 1);
-    if (!mask) return;
-
-    GC gc = XCreateGC(ui->dpy, mask, 0, NULL);
-    XSetForeground(ui->dpy, gc, 0);
-    XFillRectangle(ui->dpy, mask, gc, 0, 0, (unsigned int)w, (unsigned int)h);
-
     int r = (int)round(radius);
     if (r > w / 2) r = w / 2;
     if (r > h / 2) r = h / 2;
     if (r < 0) r = 0;
     if (w == ui->shape_w && h == ui->shape_h && r == ui->shape_r) return;
-    ui->shape_w = w;
-    ui->shape_h = h;
-    ui->shape_r = r;
-    int d = r * 2;
 
+    Pixmap mask = XCreatePixmap(ui->dpy, ui->win, (unsigned int)w, (unsigned int)h, 1);
+    if (!mask) return;
+
+    GC gc = XCreateGC(ui->dpy, mask, 0, NULL);
+    if (!gc) {
+        XFreePixmap(ui->dpy, mask);
+        return;
+    }
+
+    XSetForeground(ui->dpy, gc, 0);
+    XFillRectangle(ui->dpy, mask, gc, 0, 0, (unsigned int)w, (unsigned int)h);
+
+    int d = r * 2;
     XSetForeground(ui->dpy, gc, 1);
     if (w > d) {
         XFillRectangle(ui->dpy, mask, gc, r, 0, (unsigned int)(w - d), (unsigned int)h);
@@ -672,6 +684,10 @@ static void apply_non_composited_shape(xdi_ui_t *ui, int w, int h, double radius
     XShapeCombineMask(ui->dpy, ui->win, ShapeBounding, 0, 0, mask, ShapeSet);
     XFreeGC(ui->dpy, gc);
     XFreePixmap(ui->dpy, mask);
+
+    ui->shape_w = w;
+    ui->shape_h = h;
+    ui->shape_r = r;
 }
 
 void xdi_ui_update_monitor(xdi_ui_t *ui) {
@@ -685,22 +701,24 @@ void xdi_ui_update_monitor(xdi_ui_t *ui) {
 
     int nmon = 0;
     XRRMonitorInfo *mons = XRRGetMonitors(ui->dpy, ui->root, True, &nmon);
-    if (mons && nmon > 0) {
-        int chosen = 0;
-        if (ui->cfg->monitor_index >= 0 && ui->cfg->monitor_index < nmon) {
-            chosen = ui->cfg->monitor_index;
-        } else {
-            for (int i = 0; i < nmon; i++) {
-                if (mons[i].primary) {
-                    chosen = i;
-                    break;
+    if (mons) {
+        if (nmon > 0) {
+            int chosen = 0;
+            if (ui->cfg->monitor_index >= 0 && ui->cfg->monitor_index < nmon) {
+                chosen = ui->cfg->monitor_index;
+            } else {
+                for (int i = 0; i < nmon; i++) {
+                    if (mons[i].primary) {
+                        chosen = i;
+                        break;
+                    }
                 }
             }
+            ui->monitor.x = mons[chosen].x;
+            ui->monitor.y = mons[chosen].y;
+            ui->monitor.width = mons[chosen].width;
+            ui->monitor.height = mons[chosen].height;
         }
-        ui->monitor.x = mons[chosen].x;
-        ui->monitor.y = mons[chosen].y;
-        ui->monitor.width = mons[chosen].width;
-        ui->monitor.height = mons[chosen].height;
         XRRFreeMonitors(mons);
     }
 }
@@ -1388,6 +1406,8 @@ bool xdi_ui_init(xdi_ui_t *ui, Display *dpy, xdi_config_t *cfg,
     snprintf(cm_name, sizeof(cm_name), "_NET_WM_CM_S%d", ui->screen);
     ui->atom_cm = XInternAtom(dpy, cm_name, False);
     ui->atom_wm_type = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
+    ui->atom_wm_type_dock = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
+    ui->atom_wm_type_utility = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_UTILITY", False);
     ui->atom_wm_state = XInternAtom(dpy, "_NET_WM_STATE", False);
     ui->atom_state_above = XInternAtom(dpy, "_NET_WM_STATE_ABOVE", False);
     ui->atom_state_sticky = XInternAtom(dpy, "_NET_WM_STATE_STICKY", False);
@@ -1441,9 +1461,7 @@ void xdi_ui_destroy(xdi_ui_t *ui) {
         XDestroyWindow(ui->dpy, ui->win);
         ui->win = None;
     }
-    if (ui->dpy && ui->depth == 32 && ui->colormap != DefaultColormap(ui->dpy, ui->screen)) {
-        XFreeColormap(ui->dpy, ui->colormap);
-    }
+    free_custom_colormap(ui);
 }
 
 void xdi_ui_apply_config(xdi_ui_t *ui, Window settings_win) {

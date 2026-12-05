@@ -495,6 +495,28 @@ static void test_audio_fft_and_waveform(void) {
     xdi_audio_viz_destroy(&viz);
 }
 
+static void test_audio_viz_retry_backoff_and_cleanup(void) {
+    xdi_audio_viz_t viz;
+    xdi_audio_viz_init(&viz, true);
+    /* Simulate a recent capture failure backoff window (5 seconds ahead) */
+    viz.retry_after_ms = 10000;
+
+    /* Stepping before retry_after_ms must NOT spawn a capture thread */
+    for (int i = 0; i < 20; i++) {
+        xdi_audio_viz_step(&viz, true, false, 0.016, 5000 + i * 16);
+        ASSERT_TRUE(!viz.thread_joinable);
+        ASSERT_TRUE(!viz.thread_running);
+    }
+    /* Harmonic fallback still animates smoothly during backoff */
+    ASSERT_TRUE(xdi_audio_viz_sample(&viz, 0.5) > 0.05);
+
+    /* Toggling live capture off and destroying must be safe and clean */
+    xdi_audio_viz_set_live_enabled(&viz, false);
+    ASSERT_TRUE(!viz.capture_enabled);
+    ASSERT_TRUE(!viz.thread_joinable);
+    xdi_audio_viz_destroy(&viz);
+}
+
 int main(void) {
     printf("Running xdynamicisland unit tests...\n");
     RUN_TEST(test_spring_convergence_and_overshoot);
@@ -509,6 +531,7 @@ int main(void) {
     RUN_TEST(test_instance_pid_parsing_and_lock);
     RUN_TEST(test_mpv_title_cmdline_and_ipc_parser);
     RUN_TEST(test_audio_fft_and_waveform);
+    RUN_TEST(test_audio_viz_retry_backoff_and_cleanup);
 
     printf("\nResults: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;

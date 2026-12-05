@@ -151,6 +151,7 @@ static void *capture_thread_fn(void *arg) {
     void *lib = dlopen("libpulse-simple.so.0", RTLD_LAZY | RTLD_LOCAL);
     if (!lib) {
         pthread_mutex_lock(&viz->lock);
+        viz->retry_after_ms = monotonic_ms() + 15000;
         viz->thread_running = false;
         pthread_mutex_unlock(&viz->lock);
         return NULL;
@@ -166,6 +167,7 @@ static void *capture_thread_fn(void *arg) {
     if (!fn_new || !fn_read || !fn_free) {
         dlclose(lib);
         pthread_mutex_lock(&viz->lock);
+        viz->retry_after_ms = monotonic_ms() + 15000;
         viz->thread_running = false;
         pthread_mutex_unlock(&viz->lock);
         return NULL;
@@ -190,6 +192,7 @@ static void *capture_thread_fn(void *arg) {
     if (!pa) {
         dlclose(lib);
         pthread_mutex_lock(&viz->lock);
+        viz->retry_after_ms = monotonic_ms() + 5000;
         viz->thread_running = false;
         pthread_mutex_unlock(&viz->lock);
         return NULL;
@@ -197,6 +200,7 @@ static void *capture_thread_fn(void *arg) {
 
     float buf[XDI_FFT_N];
     double bands[XDI_VIZ_BANDS];
+    bool read_error = false;
 
     while (1) {
         pthread_mutex_lock(&viz->lock);
@@ -205,6 +209,7 @@ static void *capture_thread_fn(void *arg) {
         if (stop) break;
 
         if (fn_read(pa, buf, sizeof(buf), &err) < 0) {
+            read_error = true;
             break;
         }
 
@@ -225,33 +230,54 @@ static void *capture_thread_fn(void *arg) {
     dlclose(lib);
 
     pthread_mutex_lock(&viz->lock);
+    if (read_error && !viz->stop_requested) {
+        viz->retry_after_ms = monotonic_ms() + 5000;
+    }
     viz->thread_running = false;
     pthread_mutex_unlock(&viz->lock);
     return NULL;
 }
 
-static void start_capture_if_needed(xdi_audio_viz_t *viz) {
+static void start_capture_if_needed(xdi_audio_viz_t *viz, int64_t now_ms) {
     if (!viz->capture_enabled) return;
+
     pthread_mutex_lock(&viz->lock);
     bool running = viz->thread_running;
-    if (!running) {
-        viz->stop_requested = false;
-        viz->thread_running = true;
-        if (pthread_create(&viz->thread, NULL, capture_thread_fn, viz) != 0) {
-            viz->thread_running = false;
-        }
-    }
+    int64_t retry_after = viz->retry_after_ms;
     pthread_mutex_unlock(&viz->lock);
+
+    if (running) return;
+
+    /* Always reap previously exited thread before spawning another (prevents pthread stack leaks) */
+    if (viz->thread_joinable) {
+        pthread_join(viz->thread, NULL);
+        viz->thread_joinable = false;
+    }
+
+    if (retry_after > 0 && now_ms < retry_after) return;
+
+    pthread_mutex_lock(&viz->lock);
+    viz->stop_requested = false;
+    viz->thread_running = true;
+    pthread_mutex_unlock(&viz->lock);
+
+    if (pthread_create(&viz->thread, NULL, capture_thread_fn, viz) == 0) {
+        viz->thread_joinable = true;
+    } else {
+        pthread_mutex_lock(&viz->lock);
+        viz->thread_running = false;
+        viz->retry_after_ms = now_ms + 5000;
+        pthread_mutex_unlock(&viz->lock);
+    }
 }
 
 static void stop_capture_if_running(xdi_audio_viz_t *viz) {
+    if (!viz->thread_joinable) return;
     pthread_mutex_lock(&viz->lock);
-    bool running = viz->thread_running;
     viz->stop_requested = true;
     pthread_mutex_unlock(&viz->lock);
-    if (running) {
-        pthread_join(viz->thread, NULL);
-    }
+    pthread_join(viz->thread, NULL);
+    viz->thread_joinable = false;
 }
 
 void xdi_audio_viz_init(xdi_audio_viz_t *viz, bool enable_live_capture) {
@@ -279,13 +305,10 @@ bool xdi_audio_viz_step(xdi_audio_viz_t *viz, bool is_playing, bool is_remote,
     if (dt > 0.1) dt = 0.1;
 
     if (is_playing && !is_remote && viz->capture_enabled) {
-        start_capture_if_needed(viz);
+        start_capture_if_needed(viz, now_ms);
     } else if (!is_playing || is_remote) {
         /* Release audio monitor immediately when paused/remote to save CPU/battery */
-        pthread_mutex_lock(&viz->lock);
-        bool running = viz->thread_running;
-        pthread_mutex_unlock(&viz->lock);
-        if (running) {
+        if (viz->thread_joinable) {
             stop_capture_if_running(viz);
         }
     }

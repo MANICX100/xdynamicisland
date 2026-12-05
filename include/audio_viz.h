@@ -21,12 +21,14 @@ typedef struct {
     /* Optional background capture thread via dlopen(libpulse-simple.so.0) */
     bool capture_enabled;
     bool thread_running;
+    bool thread_joinable;
     bool stop_requested;
     pthread_t thread;
     pthread_mutex_t lock;
     double live_bands[XDI_VIZ_BANDS];
     double live_rms;
     int64_t last_live_signal_ms;
+    int64_t retry_after_ms;
     uint32_t rng_state;
 } xdi_audio_viz_t;
 

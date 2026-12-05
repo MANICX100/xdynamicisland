@@ -281,6 +281,10 @@ static bool attach_dbus_monitor(xdi_notif_store_t *store) {
     DBusConnection *conn = dbus_bus_get_private(DBUS_BUS_SESSION, &err);
     if (!conn || dbus_error_is_set(&err)) {
         dbus_error_free(&err);
+        if (conn) {
+            dbus_connection_close(conn);
+            dbus_connection_unref(conn);
+        }
         return false;
     }
     dbus_connection_set_exit_on_disconnect(conn, FALSE);
@@ -566,7 +570,10 @@ void xdi_notif_destroy(xdi_notif_store_t *store) {
         dbus_connection_unref(store->monitor_conn);
         store->monitor_conn = NULL;
     }
-    store->ctrl_conn = NULL;
+    if (store->ctrl_conn) {
+        dbus_connection_remove_filter(store->ctrl_conn, kdeconnect_notif_filter, store);
+        store->ctrl_conn = NULL;
+    }
 }
 
 int xdi_notif_get_fd(xdi_notif_store_t *store) {

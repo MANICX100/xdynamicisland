@@ -561,7 +561,11 @@ bool xdi_media_init(xdi_media_t *m) {
     m->conn = dbus_bus_get_private(DBUS_BUS_SESSION, &err);
     if (!m->conn || dbus_error_is_set(&err)) {
         dbus_error_free(&err);
-        m->conn = NULL;
+        if (m->conn) {
+            dbus_connection_close(m->conn);
+            dbus_connection_unref(m->conn);
+            m->conn = NULL;
+        }
     } else {
         dbus_connection_set_exit_on_disconnect(m->conn, FALSE);
         dbus_bus_add_match(m->conn,

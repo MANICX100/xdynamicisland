@@ -392,6 +392,7 @@ static bool read_window_title(const xdi_mpv_t *mpv, Window w, char *out, size_t 
         XFree(wm_name);
         return true;
     }
+    if (wm_name) XFree(wm_name);
     return false;
 }
 
@@ -407,8 +408,8 @@ static pid_t read_window_pid(const xdi_mpv_t *mpv, Window w) {
                            &actual_type, &actual_fmt, &nitems, &bytes_after, &data) == Success &&
         data && nitems >= 1) {
         pid = (pid_t)(*(unsigned long *)data);
-        XFree(data);
     }
+    if (data) XFree(data);
     return pid;
 }
 
@@ -467,8 +468,8 @@ static void scan_for_mpv(xdi_mpv_t *mpv, int64_t now_ms) {
                 }
             }
         }
-        XFree(data);
     }
+    if (data) XFree(data);
 
     if (found_win == None) {
         if (mpv->active && !mpv->using_ipc) {
