@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "audio_viz.h"
@@ -12,6 +13,7 @@
 #include "notifications.h"
 #include "obstacles.h"
 #include "spring.h"
+#include "ui.h"
 
 static int g_passed = 0;
 static int g_failed = 0;
@@ -93,10 +95,16 @@ static void test_config_roundtrip(void) {
     xdi_config_defaults(&a);
     ASSERT_TRUE(a.always_on_top);
     ASSERT_TRUE(a.avoid_obstacles);
+    ASSERT_TRUE(!a.free_movement);
+    ASSERT_EQ_INT(a.free_x, -1);
+    ASSERT_EQ_INT(a.free_y, -1);
     ASSERT_EQ_INT(a.eq_style, XDI_EQ_WAVE);
 
     a.always_on_top = false;
     a.avoid_obstacles = true;
+    a.free_movement = true;
+    a.free_x = 740;
+    a.free_y = 315;
     a.position = XDI_POS_BOTTOM_RIGHT;
     a.eq_style = XDI_EQ_RIBBON;
     a.art_shape = XDI_ART_ROUNDED;
@@ -114,6 +122,9 @@ static void test_config_roundtrip(void) {
 
     ASSERT_TRUE(b.always_on_top == false);
     ASSERT_TRUE(b.avoid_obstacles == true);
+    ASSERT_TRUE(b.free_movement);
+    ASSERT_EQ_INT(b.free_x, 740);
+    ASSERT_EQ_INT(b.free_y, 315);
     ASSERT_EQ_INT(b.position, XDI_POS_BOTTOM_RIGHT);
     ASSERT_EQ_INT(b.eq_style, XDI_EQ_RIBBON);
     ASSERT_EQ_INT(b.art_shape, XDI_ART_ROUNDED);
@@ -317,6 +328,81 @@ static void test_dmenu_top_and_bottom_repositioning(void) {
 }
 
 /* ---------- Media & wpctl Parsing Tests ---------- */
+
+static void test_browser_detection(void) {
+    char dir[] = "/tmp/xdi_apps_XXXXXX";
+    ASSERT_TRUE(mkdtemp(dir) != NULL);
+    char apps[128], file[160];
+    snprintf(apps, sizeof(apps), "%s/applications", dir);
+    ASSERT_EQ_INT(mkdir(apps, 0700), 0);
+    snprintf(file, sizeof(file), "%s/org.test.Surf.desktop", apps);
+    FILE *fp = fopen(file, "w");
+    ASSERT_TRUE(fp != NULL);
+    fputs("[Desktop Entry]\nType=Application\nName=Surf Test\n"
+          "StartupWMClass=TestSurfWindow\nCategories=Network;WebBrowser;\n", fp);
+    fclose(fp);
+    setenv("XDG_DATA_HOME", dir, 1);
+    setenv("XDG_DATA_DIRS", dir, 1);
+    bool detected = xdi_is_browser("testsurfwindow", NULL);
+    unlink(file);
+    rmdir(apps);
+    rmdir(dir);
+    ASSERT_TRUE(detected);
+    ASSERT_TRUE(xdi_is_browser(NULL, "org.test.Surf"));
+    ASSERT_TRUE(xdi_is_browser("Surf Test", NULL));
+    ASSERT_TRUE(xdi_is_browser("Vivaldi-stable", NULL));
+    ASSERT_TRUE(xdi_is_browser("Google-chrome", NULL));
+    ASSERT_TRUE(xdi_is_browser("org.mozilla.firefox", "Navigator"));
+    ASSERT_TRUE(!xdi_is_browser("Terminal", "Firefox notes"));
+}
+
+static void test_browser_geometry(void) {
+    xdi_rect_t mon = {1920, 60, 1280, 720};
+    xdi_rect_t browser = mon;
+    ASSERT_EQ_INT(xdi_browser_clearance(browser, mon, 2490, 140, 128), 128);
+    browser.y += 28;
+    ASSERT_EQ_INT(xdi_browser_clearance(browser, mon, 2490, 140, 192), 220);
+    ASSERT_EQ_INT(xdi_browser_clearance(browser, mon, 100, 140, 128), 0);
+    browser.y += 200;
+    ASSERT_EQ_INT(xdi_browser_clearance(browser, mon, 2490, 140, 128), 0);
+    browser.y = mon.y;
+    browser.height = 80;
+    ASSERT_EQ_INT(xdi_browser_clearance(browser, mon, 2490, 140, 128), 0);
+}
+
+static void test_drag_and_click(void) {
+    xdi_config_t cfg;
+    xdi_config_defaults(&cfg);
+    xdi_ui_t ui = {.cfg = &cfg, .win = 2, .root = 1, .monitor = {800, 60, 800, 600},
+                   .surf_w = 142, .hits = {{0, 0, 142, 34, XDI_HIT_SETTINGS_BTN}}, .hit_count = 1};
+    ui.sp_w.value = 142;
+    ui.sp_h.value = 34;
+    XEvent press = {.xbutton = {.type = ButtonPress, .window = 2, .button = Button1,
+                                .x = 71, .y = 10, .x_root = 1200, .y_root = 80}};
+    xdi_ui_handle_event(&ui, &press, 0);
+    ASSERT_TRUE(ui.open_settings_requested && !ui.drag_pending);
+    ui.open_settings_requested = false;
+    cfg.free_movement = true;
+    xdi_ui_handle_event(&ui, &press, 0);
+    XEvent release = press;
+    release.type = ButtonRelease;
+    release.xbutton.x_root += 3;
+    xdi_ui_handle_event(&ui, &release, 1);
+    ASSERT_TRUE(ui.open_settings_requested && !ui.save_position);
+    ui.open_settings_requested = false;
+    xdi_ui_handle_event(&ui, &press, 2);
+    XEvent motion = {.xmotion = {.type = MotionNotify, .window = 2, .x_root = 1100, .y_root = 320}};
+    xdi_ui_handle_event(&ui, &motion, 3);
+    ASSERT_TRUE(ui.dragging && !ui.save_position);
+    ASSERT_EQ_INT(cfg.free_x, 300);
+    ASSERT_EQ_INT(cfg.free_y, 250);
+    release.xbutton.x_root = 1700;
+    release.xbutton.y_root = 700;
+    xdi_ui_handle_event(&ui, &release, 4);
+    ASSERT_TRUE(!ui.dragging && !ui.open_settings_requested && ui.save_position);
+    ASSERT_EQ_INT(cfg.free_x, 729);
+    ASSERT_EQ_INT(cfg.free_y, 566);
+}
 
 static void test_wpctl_volume_parser(void) {
     double vol = 0.0;
@@ -526,6 +612,9 @@ int main(void) {
     RUN_TEST(test_notifications_store_and_persistence);
     RUN_TEST(test_kdeconnect_notification_actions_and_merge);
     RUN_TEST(test_dmenu_top_and_bottom_repositioning);
+    RUN_TEST(test_browser_detection);
+    RUN_TEST(test_browser_geometry);
+    RUN_TEST(test_drag_and_click);
     RUN_TEST(test_wpctl_volume_parser);
     RUN_TEST(test_player_prioritization);
     RUN_TEST(test_instance_pid_parsing_and_lock);

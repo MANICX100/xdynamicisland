@@ -587,6 +587,7 @@ static void free_custom_colormap(xdi_ui_t *ui) {
 }
 
 static bool create_island_window(xdi_ui_t *ui) {
+    ui->drag_pending = ui->dragging = false;
     if (ui->win != None) {
         destroy_window_surfaces(ui);
         XDestroyWindow(ui->dpy, ui->win);
@@ -807,7 +808,14 @@ static void compute_target_geometry(xdi_ui_t *ui, int64_t now_ms,
         }
     }
 
-    int m = ui->cfg->margin;
+    const xdi_config_t *cfg = ui->cfg;
+    if (xdi_has_free_position(cfg)) {
+        *tx = ui->monitor.x + fmax(0, fmin(cfg->free_x - *tw * 0.5, ui->monitor.width - *tw));
+        *ty = ui->monitor.y + fmax(0, fmin(cfg->free_y, ui->monitor.height - *th));
+        return;
+    }
+
+    int m = cfg->margin;
     switch (ui->cfg->position) {
         case XDI_POS_TOP_LEFT:
         case XDI_POS_BOTTOM_LEFT:
@@ -824,25 +832,8 @@ static void compute_target_geometry(xdi_ui_t *ui, int64_t now_ms,
             break;
     }
 
-    bool is_bottom = (ui->cfg->position == XDI_POS_BOTTOM_CENTER ||
-                      ui->cfg->position == XDI_POS_BOTTOM_LEFT ||
-                      ui->cfg->position == XDI_POS_BOTTOM_RIGHT);
-    if (!is_bottom) {
-        double base_y = (double)(ui->monitor.y + m);
-        if (ui->obstacles.top_clearance > 0) {
-            double clear_y = (double)(ui->monitor.y + ui->obstacles.top_clearance + ui->cfg->obstacle_gap);
-            if (clear_y > base_y) base_y = clear_y;
-        }
-        *ty = base_y;
-    } else {
-        double base_y = (double)(ui->monitor.y + ui->monitor.height - m) - *th;
-        if (ui->obstacles.bottom_clearance > 0) {
-            double clear_y = (double)(ui->monitor.y + ui->monitor.height -
-                                      ui->obstacles.bottom_clearance - ui->cfg->obstacle_gap) - *th;
-            if (clear_y < base_y) base_y = clear_y;
-        }
-        *ty = base_y;
-    }
+    *ty = cfg->position >= XDI_POS_BOTTOM_CENTER
+        ? ui->monitor.y + ui->monitor.height - m - *th : ui->monitor.y + m;
 }
 
 /* ---------- Full Cairo Frame Renderer ---------- */
@@ -1187,7 +1178,7 @@ static void render_frame(xdi_ui_t *ui, int64_t now_ms) {
 
         double tx = px + 56.0;
         double tw = pw - 74.0;
-        char header[260];
+        char header[sizeof(n->app_name) + sizeof(n->summary) + sizeof("  ·  ")];
         snprintf(header, sizeof(header), "%s  ·  %s", n->app_name, n->summary);
         draw_text(cr, font, 9.4, true, 1.0, 1.0, 1.0, 0.98,
                   tx, py + 13.0, tw, PANGO_ALIGN_LEFT, header);
@@ -1465,6 +1456,7 @@ void xdi_ui_destroy(xdi_ui_t *ui) {
 }
 
 void xdi_ui_apply_config(xdi_ui_t *ui, Window settings_win) {
+    (void)settings_win;
     xdi_ui_update_monitor(ui);
     xdi_audio_viz_set_live_enabled(ui->viz, ui->cfg->real_audio_viz);
 
@@ -1481,12 +1473,7 @@ void xdi_ui_apply_config(xdi_ui_t *ui, Window settings_win) {
         apply_ewmh_hints(ui);
     }
 
-    ui->obstacles = xdi_detect_obstacles(ui->dpy, ui->root, ui->win, settings_win,
-                                         ui->monitor,
-                                         (int)round(ui->sp_x.target),
-                                         (int)round(ui->sp_w.target),
-                                         ui->cfg->avoid_obstacles,
-                                         ui->cfg->avoid_panels);
+    ui->obstacles_dirty = true;
     ui->needs_redraw = true;
 }
 
@@ -1630,6 +1617,18 @@ static void handle_click(xdi_ui_t *ui, int button, double x, double y, int64_t n
     }
 }
 
+static void drag_to(xdi_ui_t *ui, int x, int y) {
+    if (!ui->dragging && abs(x - ui->press_x) < 5 && abs(y - ui->press_y) < 5) return;
+    ui->dragging = true;
+    ui->hover_leave_ms = 0;
+    int half = (int)round(ui->sp_w.value * 0.5);
+    int height = (int)round(ui->sp_h.value);
+    ui->cfg->free_x = (int)fmax(half, fmin(x - ui->grab_x - ui->monitor.x,
+                                         ui->monitor.width - half));
+    ui->cfg->free_y = (int)fmax(0, fmin(y - ui->grab_y - ui->monitor.y,
+                                      ui->monitor.height - height));
+}
+
 void xdi_ui_handle_event(xdi_ui_t *ui, const XEvent *ev, int64_t now_ms) {
     if (ev->xany.window == ui->root) {
         switch (ev->type) {
@@ -1670,12 +1669,17 @@ void xdi_ui_handle_event(xdi_ui_t *ui, const XEvent *ev, int64_t now_ms) {
             ui->needs_redraw = true;
             break;
         case LeaveNotify:
-            if (ev->xcrossing.mode == NotifyNormal && ev->xcrossing.detail != NotifyInferior) {
+            if (!ui->dragging && ev->xcrossing.mode != NotifyGrab &&
+                ev->xcrossing.detail != NotifyInferior) {
                 ui->hover_leave_ms = now_ms;
                 ui->hover_hit_id = XDI_HIT_NONE;
             }
             break;
         case MotionNotify: {
+            if (ui->drag_pending) {
+                drag_to(ui, ev->xmotion.x_root, ev->xmotion.y_root);
+                break;
+            }
             int hit = find_hit(ui, (double)ev->xmotion.x, (double)ev->xmotion.y);
             if (hit != ui->hover_hit_id) {
                 ui->hover_hit_id = hit;
@@ -1684,8 +1688,29 @@ void xdi_ui_handle_event(xdi_ui_t *ui, const XEvent *ev, int64_t now_ms) {
             break;
         }
         case ButtonPress:
+            if (ui->cfg->free_movement && ev->xbutton.button == Button1) {
+                ui->drag_pending = true;
+                ui->press_x = ev->xbutton.x_root;
+                ui->press_y = ev->xbutton.y_root;
+                ui->grab_x = ev->xbutton.x - ui->surf_w / 2;
+                ui->grab_y = ev->xbutton.y - shadow_pad(ui);
+                ui->press_hit = find_hit(ui, ev->xbutton.x, ev->xbutton.y);
+                break;
+            }
             handle_click(ui, (int)ev->xbutton.button,
                          (double)ev->xbutton.x, (double)ev->xbutton.y, now_ms);
+            break;
+        case ButtonRelease:
+            if (ui->drag_pending && ev->xbutton.button == Button1) {
+                drag_to(ui, ev->xbutton.x_root, ev->xbutton.y_root);
+                if (ui->dragging) {
+                    ui->save_position = true;
+                    ui->obstacles_dirty = true;
+                } else if (ui->press_hit == find_hit(ui, ev->xbutton.x, ev->xbutton.y)) {
+                    handle_click(ui, Button1, ev->xbutton.x, ev->xbutton.y, now_ms);
+                }
+                ui->drag_pending = ui->dragging = false;
+            }
             break;
         default:
             break;
@@ -1729,15 +1754,19 @@ int xdi_ui_tick(xdi_ui_t *ui, int64_t now_ms, Window settings_win) {
         ui->needs_redraw = true;
     }
 
-    if (ui->obstacles_dirty || (now_ms - ui->last_obstacle_check_ms) >= 600) {
+    double tw, th, tr, tx, ty;
+    compute_target_geometry(ui, now_ms, &tw, &th, &tr, &tx, &ty);
+    bool footprint_changed = ui->mode != XDI_MODE_HIDDEN &&
+                             (tx != ui->sp_x.target || tw != ui->sp_w.target);
+    if (!ui->dragging && (ui->obstacles_dirty || footprint_changed ||
+                          (now_ms - ui->last_obstacle_check_ms) >= 600)) {
         ui->obstacles_dirty = false;
         ui->last_obstacle_check_ms = now_ms;
 
         xdi_obstacle_result_t prev = ui->obstacles;
         ui->obstacles = xdi_detect_obstacles(ui->dpy, ui->root, ui->win, settings_win,
                                              ui->monitor,
-                                             (int)round(ui->sp_x.target),
-                                             (int)round(ui->sp_w.target),
+                                             (int)round(tx), (int)round(tw),
                                              ui->cfg->avoid_obstacles,
                                              ui->cfg->avoid_panels);
         if (ui->obstacles.top_clearance != prev.top_clearance ||
@@ -1760,8 +1789,27 @@ int xdi_ui_tick(xdi_ui_t *ui, int64_t now_ms, Window settings_win) {
         }
     }
 
-    double tw, th, tr, tx, ty;
-    compute_target_geometry(ui, now_ms, &tw, &th, &tr, &tx, &ty);
+    if (ui->dragging) {
+        xdi_spring_snap(&ui->sp_x, tx);
+        xdi_spring_snap(&ui->sp_y, ty);
+        int x = (int)round(tx) - shadow_pad(ui);
+        int y = (int)round(ty) - shadow_pad(ui);
+        if (x != ui->win_x || y != ui->win_y) {
+            XMoveWindow(ui->dpy, ui->win, x, y);
+            ui->win_x = x;
+            ui->win_y = y;
+        }
+    } else {
+        /* Avoid obstacles temporarily, leaving the saved drop point intact. */
+        int gap = ui->cfg->obstacle_gap;
+        bool custom = xdi_has_free_position(ui->cfg);
+        bool bottom = ui->cfg->position >= XDI_POS_BOTTOM_CENTER;
+        if ((custom || !bottom) && ui->obstacles.top_clearance > 0)
+            ty = fmax(ty, ui->monitor.y + ui->obstacles.top_clearance + gap);
+        if ((custom || bottom) && ui->obstacles.bottom_clearance > 0)
+            ty = fmin(ty, ui->monitor.y + ui->monitor.height - ui->obstacles.bottom_clearance - gap - th);
+        if (custom) ty = fmax(ui->monitor.y, fmin(ty, ui->monitor.y + ui->monitor.height - th));
+    }
 
     if (ui->mode == XDI_MODE_HIDDEN) {
         if (ui->mapped) {

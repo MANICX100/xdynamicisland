@@ -112,6 +112,14 @@ typedef struct {
     bool obstacles_dirty;
     bool needs_redraw;
     bool open_settings_requested;
+    bool save_position;
+
+    /* X11 grabs the pointer until release. A short press remains a click. */
+    bool drag_pending;
+    bool dragging;
+    int press_x, press_y;
+    int grab_x, grab_y;
+    int press_hit;
 
     /* Notification history scroll state */
     double notif_scroll;

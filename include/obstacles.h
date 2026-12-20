@@ -28,7 +28,7 @@ typedef struct {
     Window bottom_blocker;/* Window currently blocking bottom edge (e.g. dmenu -b), or None */
 } xdi_obstacle_result_t;
 
-/* Query all mapped X11 top-level windows and compute clearance for dmenu/rofi/panels. */
+/* Query launcher, panel and active browser clearance. */
 xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
                                            Window ignore_win1, Window ignore_win2,
                                            xdi_rect_t monitor,
@@ -43,5 +43,9 @@ xdi_obstacle_result_t xdi_solve_obstacles(const xdi_window_info_t *wins, int cou
 
 /* Check if a WM_CLASS or window title matches known top launchers (dmenu, rofi, etc.). */
 bool xdi_is_launcher_name(const char *name);
+
+bool xdi_is_browser(const char *class_name, const char *instance);
+int xdi_browser_clearance(xdi_rect_t browser, xdi_rect_t monitor,
+                          int island_x, int island_w, int bar_height);
 
 #endif /* XDI_OBSTACLES_H */

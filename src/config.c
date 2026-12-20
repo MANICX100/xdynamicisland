@@ -13,6 +13,7 @@ void xdi_config_defaults(xdi_config_t *cfg) {
     cfg->always_on_top = true;
     cfg->avoid_obstacles = true;
     cfg->avoid_panels = true;
+    cfg->free_movement = false;
     cfg->hide_when_idle = false;
     cfg->spin_art = true;
     cfg->real_audio_viz = true;
@@ -24,6 +25,7 @@ void xdi_config_defaults(xdi_config_t *cfg) {
     cfg->art_shape = XDI_ART_CIRCLE;
 
     cfg->monitor_index = -1;
+    cfg->free_x = cfg->free_y = -1;
     cfg->margin = 10;
     cfg->obstacle_gap = 8;
     cfg->toast_duration_ms = 4500;
@@ -193,6 +195,12 @@ bool xdi_config_set_kv(xdi_config_t *cfg, const char *key, const char *val) {
         cfg->avoid_obstacles = parse_bool(val);
     } else if (strcmp(key, "avoid_panels") == 0) {
         cfg->avoid_panels = parse_bool(val);
+    } else if (strcmp(key, "free_movement") == 0) {
+        cfg->free_movement = parse_bool(val);
+    } else if (strcmp(key, "free_x") == 0) {
+        cfg->free_x = clamp_int(atoi(val), -1, 65535);
+    } else if (strcmp(key, "free_y") == 0) {
+        cfg->free_y = clamp_int(atoi(val), -1, 65535);
     } else if (strcmp(key, "hide_when_idle") == 0) {
         cfg->hide_when_idle = parse_bool(val);
     } else if (strcmp(key, "spin_art") == 0) {
@@ -285,6 +293,8 @@ bool xdi_config_save(const xdi_config_t *cfg, const char *path) {
     fprintf(fp, "always_on_top = %s\n", cfg->always_on_top ? "true" : "false");
     fprintf(fp, "avoid_obstacles = %s\n", cfg->avoid_obstacles ? "true" : "false");
     fprintf(fp, "avoid_panels = %s\n", cfg->avoid_panels ? "true" : "false");
+    fprintf(fp, "free_movement = %s\n", cfg->free_movement ? "true" : "false");
+    fprintf(fp, "free_x = %d\nfree_y = %d\n", cfg->free_x, cfg->free_y);
     fprintf(fp, "hide_when_idle = %s\n", cfg->hide_when_idle ? "true" : "false");
     fprintf(fp, "spin_art = %s\n", cfg->spin_art ? "true" : "false");
     fprintf(fp, "real_audio_viz = %s\n", cfg->real_audio_viz ? "true" : "false");

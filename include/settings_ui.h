@@ -8,7 +8,7 @@
 #include "config.h"
 
 #define XDI_SETTINGS_W 400
-#define XDI_SETTINGS_H 520
+#define XDI_SETTINGS_H 558
 
 typedef struct {
     Display *dpy;

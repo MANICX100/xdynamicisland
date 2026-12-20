@@ -5,6 +5,15 @@ All notable changes to `xdynamicisland` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-20
+
+### Added
+- **Free movement** lets you left-drag the island and remembers the drop point across restarts. It defaults to off.
+- **Auto reposition** now clears the active browser’s tabs, navigation and bookmarks. It recognizes installed browsers through desktop entries and includes fallbacks for Chrome, Firefox, Vivaldi and others.
+
+### Changed
+- Renamed **Auto-Reposition Below dmenu** to **Auto reposition**. Existing launcher settings and command-line options still work.
+
 ## [1.1.1] - 2026-12-05
 
 ### Fixed

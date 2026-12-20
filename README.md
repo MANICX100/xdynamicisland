@@ -14,10 +14,10 @@
 
 [![Language: C11](https://img.shields.io/badge/Language-C11-blue?style=flat-square&logo=c)](Makefile)
 [![Platform: Linux X11](https://img.shields.io/badge/Platform-Linux%20X11-black?style=flat-square&logo=linux)](README.md)
-[![Unit Tests](https://img.shields.io/badge/Unit%20Tests-13%2F13%20Passing-brightgreen?style=flat-square)](tests/test_all.c)
+[![Unit Tests](https://img.shields.io/badge/Unit%20Tests-16%2F16%20Passing-brightgreen?style=flat-square)](tests/test_all.c)
 [![Sanitizers](https://img.shields.io/badge/ASan%20%2B%20UBSan-Verified-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![Static Analysis](https://img.shields.io/badge/Static%20Analysis-cppcheck-brightgreen?style=flat-square)](.github/workflows/ci.yml)
-[![Binary Size](https://img.shields.io/badge/Stripped%20Binary-~208%20KB-blueviolet?style=flat-square)](#performance--footprint)
+[![Binary Size](https://img.shields.io/badge/Stripped%20Binary-~217%20KB-blueviolet?style=flat-square)](#performance--footprint)
 [![Private Memory](https://img.shields.io/badge/Private%20RAM-~4.0%20MB-informational?style=flat-square)](#performance--footprint)
 [![DE Independent](https://img.shields.io/badge/DE%20Dependencies-None-success?style=flat-square)](#features)
 
@@ -76,9 +76,12 @@ xdynamicisland &
   - Non-invasively listens to `org.freedesktop.Notifications.Notify` over D-Bus (`BecomeMonitor`, compatible with both `dbus-broker` and `dbus-daemon`) — works right alongside `notification-daemon`, `dunst`, or `xfce4-notifyd` without replacing or conflicting with your existing daemon!
   - **KDE Connect Interactive Notification Actions** — Subscribes directly to `org.kde.kdeconnect.device.notifications` (reusing the existing D-Bus connection with zero extra FDs) to surface clickable **Reply**, **Dismiss**, and Android notification action pills (e.g., *Mark as read*, *Archive*, *Like*) right inside both live notification toasts (hovering pauses auto-dismiss!) and the scrollable **Notification History drawer**. Dismissing a KDE Connect notification also clears it on your phone!
   - Relative timestamps, unread badge, individual dismiss, Clear All, and persistent history across restarts.
-- **Smart `Always On Top` + `dmenu` / Overlay Awareness**:
+- **Automatic positioning**
   - Configurable **Always On Top** setting so the island floats above all regular windows (or yields to normal windows when disabled).
-  - Event-driven X11 `SubstructureNotify` obstacle detector watches for **`dmenu`, `rofi`, `bemenu`, `gmrun`, override-redirect launchers, and EWMH panels** — the instant `dmenu` is summoned (single-line, vertical `-l`, or bottom `-b`), `xdynamicisland` smoothly spring-glides right below (or above) `dmenu` so it is **never obscured** and **never obscures `dmenu`**!
+  - **Auto reposition** is on by default. It moves the island clear of launchers such as `dmenu` and `rofi`, and below the active browser’s tabs, address bar and bookmarks when the window overlaps the island near the top of the monitor. Fullscreen browsers are exempt. **Respect Desktop Panels** works independently.
+  - The island recognizes [WebBrowser desktop entries](https://specifications.freedesktop.org/menu/latest/additional-category-registry.html) by desktop ID, name or [StartupWMClass](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html). It also recognizes common browser classes including Vivaldi, Chrome and Firefox. Restart the island after installing a new browser to refresh the list.
+  - Browser bars share a single X11 window. The island reserves 128 pixels at 96 DPI, scaled up with `Xft.dpi`, plus **Obstacle Gap**. Hidden bars can leave extra space. Increase the gap for taller browser layouts.
+- **Free movement** is off by default. Enable it in Settings, then left-drag the island anywhere on the selected monitor. Releasing saves the position. Automatic adjustments are temporary. Disable free movement to return to the preset, or choose a new **Screen Position** to clear the saved point.
 - **Built-in Native Settings Window** — Zero GTK/Qt bloat! Click the gear icon (`⚙`), right-click the island, or run `xdynamicisland --settings` for instant live-applied settings saved to `~/.config/xdynamicisland/config.ini`.
 
 ---
@@ -93,7 +96,7 @@ Designed strictly in priority order: **1. Performance → 2. Memory Footprint �
 | **Active Animation** | **60 FPS Morphs** | Zero-GC C11 (`-O3 -flto`), double-buffered Cairo rendering, cached XShape masks, adaptive frame pacing |
 | **Private RAM (`Private_Dirty`)** | **`~4.0 MB`** | No GTK, no Qt, no Electron, no Python/JS runtime; shared D-Bus connection for MPRIS + KDE Connect; art downscaled ≤160×160 |
 | **Proportional Set Size (`PSS`)** | **`~5.2 MB`** | Direct `libX11` + `libcairo` + `libpangocairo` + `libdbus-1` |
-| **Stripped Binary Size** | **`~208 KB`** | `-flto -ffunction-sections -fdata-sections -Wl,--gc-sections`, embedded `STBI_ONLY_JPEG/PNG`, optional `dlopen` for PulseAudio |
+| **Stripped Binary Size** | **`~217 KB`** | `-flto -ffunction-sections -fdata-sections -Wl,--gc-sections`, embedded `STBI_ONLY_JPEG/PNG`, optional `dlopen` for PulseAudio |
 
 ---
 
@@ -104,6 +107,7 @@ Designed strictly in priority order: **1. Performance → 2. Memory Footprint �
 | **Hover over Island** | Smoothly expands into the Media Control Card (or Quick Actions when idle; pauses active notification toast auto-dismiss) |
 | **Mouse Wheel Up / Down** | Adjusts system volume via `wpctl` (or scrolls the Notification History drawer when open) |
 | **Left-Click Controls** | Play/Pause, Previous, Next, Seek Bar, Volume Bar, Mute Toggle, KDE Connect Action Pills (`Reply`, `Dismiss`, Android actions) |
+| **Left-drag** | Move the island when **Free movement** is enabled |
 | **Click Source Label (`1/2`)** | Cycles between active media players (e.g., `mpv` ↔ Chromium ↔ KDE Connect) |
 | **Click Bell Icon (`🔔`)** | Opens the scrollable `notification-daemon` & KDE Connect Notification History drawer |
 | **Click Gear Icon (`⚙`) / Right-Click** | Opens the live native Settings window (right-click also dismisses active toasts) |
@@ -122,8 +126,8 @@ Options:
   -e, --eq-style <style>  wave|bars|ribbon|spectrum|segments|solid
       --always-on-top     Keep island above all normal windows (default)
       --no-always-on-top  Allow normal windows to cover the island
-      --avoid-dmenu       Reposition below dmenu/rofi when summoned (default)
-      --no-avoid-dmenu    Disable obstacle repositioning
+      --avoid-dmenu       Avoid launchers and browser bars (default)
+      --no-avoid-dmenu    Disable auto reposition
   -v, --version           Print version and exit
   -h, --help              Show this help message
 ```
@@ -139,6 +143,9 @@ Settings are automatically saved to `~/.config/xdynamicisland/config.ini`:
 always_on_top = true
 avoid_obstacles = true
 avoid_panels = true
+free_movement = false
+free_x = -1
+free_y = -1
 hide_when_idle = false
 spin_art = true
 real_audio_viz = true
@@ -158,6 +165,8 @@ opacity = 0.96
 font_family = Sans
 ```
 
+`free_x` and `free_y` store the island’s horizontal center and top edge in pixels relative to the selected monitor. A value of `-1` uses the preset. Existing `avoid_obstacles` settings and `--avoid-dmenu` flags control **Auto reposition**.
+
 Notification history is persisted in `~/.local/share/xdynamicisland/notifications.tsv` and remote album artwork is cached in `~/.cache/xdynamicisland/art/`.
 
 > **Tip for `mpv` power users:** Stock `mpv` works automatically with zero setup. To unlock exact track artist/album tags, duration, and interactive scrubbing in `mpv`, add one line to `~/.config/mpv/mpv.conf`:
@@ -176,14 +185,14 @@ Only standard Linux X11 desktop libraries are required *(replace `doas` with `su
 ```bash
 # Debian / Ubuntu
 doas apt install build-essential pkg-config libx11-dev libxext-dev libxrandr-dev \
-                 libcairo2-dev libpango1.0-dev libdbus-1-dev
+                 libcairo2-dev libpango1.0-dev libglib2.0-dev libdbus-1-dev
 
 # Fedora
 doas dnf install gcc make pkg-config libX11-devel libXext-devel libXrandr-devel \
-                 cairo-devel pango-devel dbus-devel
+                 cairo-devel pango-devel glib2-devel dbus-devel
 
 # Arch Linux
-doas pacman -S base-devel pkgconf libx11 libxext libxrandr cairo pango dbus
+doas pacman -S base-devel pkgconf libx11 libxext libxrandr cairo pango glib2 dbus
 ```
 
 Optional runtime tools automatically detected if present:
@@ -197,11 +206,11 @@ Optional runtime tools automatically detected if present:
 ### Build, Test & Install
 
 ```bash
-git clone https://github.com/MANICX100/xdynamicisland.git
+git clone --depth=2 https://github.com/MANICX100/xdynamicisland.git
 cd xdynamicisland
 
-make release       # Build -O3 -flto stripped binary (~208 KB)
-make test          # Run 13-test unit test suite
+make release       # Build -O3 -flto stripped binary (~217 KB)
+make test          # Run 16-test unit test suite
 make sanitize      # Run tests with ASan + UBSan (requires clang or libasan)
 doas make install  # Install to /usr/local/bin/xdynamicisland (or: sudo make install)
 ```
@@ -221,7 +230,8 @@ src/
 ├── media.c          # MPRIS2 D-Bus client (Spotify/browsers/KDE Connect) + native mpv + wpctl volume
 ├── audio_viz.c      # 256-pt Radix-2 FFT + optional dlopen(libpulse-simple) + harmonic fallback
 ├── notifications.c  # Non-invasive D-Bus BecomeMonitor listener + KDE Connect actions + history store
-├── obstacles.c      # SubstructureNotify + EWMH obstacle solver (dmenu, rofi, top/bottom bars)
+├── browsers.c       # Browser identification from desktop entries and X11 classes
+├── obstacles.c      # SubstructureNotify + EWMH obstacle solver (launchers, panels, browser bars)
 ├── art.c            # Background threaded album art fetcher/decoder (embedded stb_image) + color extractor
 └── config.c         # INI configuration parser/writer + glossy accent gradient math
 ```

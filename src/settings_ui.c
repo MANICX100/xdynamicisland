@@ -28,6 +28,7 @@ enum {
     ROW_AVOID_PANELS,
     ROW_EQ_STYLE,
     ROW_POSITION,
+    ROW_FREE_MOVEMENT,
     ROW_ACCENT,
     ROW_REAL_AUDIO,
     ROW_SPIN_ART,
@@ -230,6 +231,10 @@ bool xdi_settings_handle_event(xdi_settings_ui_t *s, const XEvent *ev) {
             break;
         case ROW_POSITION:
             s->cfg->position = (xdi_position_t)(((int)s->cfg->position + dir + XDI_POS_COUNT) % XDI_POS_COUNT);
+            s->cfg->free_x = s->cfg->free_y = -1;
+            break;
+        case ROW_FREE_MOVEMENT:
+            s->cfg->free_movement = !s->cfg->free_movement;
             break;
         case ROW_ACCENT: {
             /* Check if clicking specific color swatch */
@@ -307,16 +312,17 @@ void xdi_settings_render(xdi_settings_ui_t *s) {
 
     static const char *const labels[ROW_COUNT] = {
         "Always On Top",
-        "Auto-Reposition Below dmenu",
+        "Auto reposition",
         "Respect Desktop Panels",
         "Waveform Visualizer Style",
         "Screen Position",
+        "Free movement",
         "Accent Color",
         "Live PipeWire/Pulse FFT Audio",
         "Spin Compact Album Art",
         "Hide Island When Idle",
         "Screen Edge Margin",
-        "Gap Below dmenu / Overlays"
+        "Obstacle Gap"
     };
 
     int start_y = 66;
@@ -344,6 +350,9 @@ void xdi_settings_render(xdi_settings_ui_t *s) {
             case ROW_AVOID_PANELS:
                 draw_toggle(cr, rx, ty, s->cfg->avoid_panels, s->cfg->accent_rgb);
                 break;
+            case ROW_FREE_MOVEMENT:
+                draw_toggle(cr, rx, ty, s->cfg->free_movement, s->cfg->accent_rgb);
+                break;
             case ROW_REAL_AUDIO:
                 draw_toggle(cr, rx, ty, s->cfg->real_audio_viz, s->cfg->accent_rgb);
                 break;
@@ -357,7 +366,8 @@ void xdi_settings_render(xdi_settings_ui_t *s) {
                 snprintf(val_buf, sizeof(val_buf), "%s", xdi_eq_style_to_str(s->cfg->eq_style));
                 break;
             case ROW_POSITION:
-                snprintf(val_buf, sizeof(val_buf), "%s", xdi_position_to_str(s->cfg->position));
+                snprintf(val_buf, sizeof(val_buf), "%s",
+                         xdi_has_free_position(s->cfg) ? "custom" : xdi_position_to_str(s->cfg->position));
                 break;
             case ROW_MARGIN:
                 snprintf(val_buf, sizeof(val_buf), "%d px", s->cfg->margin);

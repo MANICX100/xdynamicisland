@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define XDI_VERSION "1.1.1"
+#define XDI_VERSION "1.2.0"
 
 typedef enum {
     XDI_POS_TOP_CENTER = 0,
@@ -36,8 +36,9 @@ typedef enum {
 
 typedef struct {
     bool always_on_top;        /* Appear above all normal windows */
-    bool avoid_obstacles;      /* Reposition below dmenu / rofi / top overlays */
+    bool avoid_obstacles;      /* Avoid launchers, overlays and browser toolbars */
     bool avoid_panels;         /* Also respect EWMH dock panels / struts */
+    bool free_movement;
     bool hide_when_idle;       /* Hide island when no media or notifications active */
     bool spin_art;             /* Slowly rotate circular album art while playing */
     bool real_audio_viz;       /* Capture live PipeWire/Pulse monitor for waveform */
@@ -49,6 +50,7 @@ typedef struct {
     xdi_art_shape_t art_shape;
 
     int monitor_index;         /* -1 = primary/auto, >=0 = explicit XRandR index */
+    int free_x, free_y;        /* Center x and top y on monitor, -1 uses preset */
     int margin;                /* Margin from screen edge (px) */
     int obstacle_gap;          /* Gap between obstacle (e.g. dmenu) and island (px) */
     int toast_duration_ms;     /* Notification toast duration (ms) */
@@ -59,6 +61,10 @@ typedef struct {
     double opacity;            /* Background opacity when composited (0.5..1.0) */
     char font_family[64];      /* Preferred Pango font family */
 } xdi_config_t;
+
+static inline bool xdi_has_free_position(const xdi_config_t *cfg) {
+    return cfg->free_movement && cfg->free_x >= 0 && cfg->free_y >= 0;
+}
 
 /* Populate default configuration values. */
 void xdi_config_defaults(xdi_config_t *cfg);

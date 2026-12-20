@@ -55,8 +55,8 @@ static void print_usage(const char *prog) {
            "  -e, --eq-style <style>  wave|bars|ribbon|spectrum|segments|solid\n"
            "      --always-on-top     Keep island above all normal windows (default)\n"
            "      --no-always-on-top  Allow normal windows to cover the island\n"
-           "      --avoid-dmenu       Reposition below dmenu/rofi when summoned (default)\n"
-           "      --no-avoid-dmenu    Disable obstacle repositioning\n"
+           "      --avoid-dmenu       Avoid launchers and browser bars (default)\n"
+           "      --no-avoid-dmenu    Disable auto reposition\n"
            "  -v, --version           Print version and exit\n"
            "  -h, --help              Show this help message\n",
            XDI_VERSION, prog);
@@ -97,6 +97,7 @@ int main(int argc, char **argv) {
             open_settings_now = true;
         } else if ((strcmp(argv[i], "-p") == 0 || strcmp(argv[i], "--position") == 0) && i + 1 < argc) {
             cfg.position = xdi_position_from_str(argv[++i]);
+            cfg.free_x = cfg.free_y = -1;
         } else if ((strcmp(argv[i], "-e") == 0 || strcmp(argv[i], "--eq-style") == 0) && i + 1 < argc) {
             cfg.eq_style = xdi_eq_style_from_str(argv[++i]);
         } else if (strcmp(argv[i], "--always-on-top") == 0) {
@@ -187,6 +188,13 @@ int main(int argc, char **argv) {
         if (ui.open_settings_requested) {
             ui.open_settings_requested = false;
             xdi_settings_open(&settings);
+        }
+        if (ui.save_position) {
+            ui.save_position = false;
+            if (!xdi_config_save(&cfg, config_path)) {
+                fprintf(stderr, "xdynamicisland: could not save island position\n");
+            }
+            settings.dirty = true;
         }
 
         xdi_media_poll(&media, now_ms);

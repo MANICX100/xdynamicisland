@@ -6,7 +6,7 @@ BINDIR   ?= $(PREFIX)/bin
 TARGET   := xdynamicisland
 TEST_BIN := build/test_runner
 
-PKGS     := x11 xext xrandr cairo pangocairo dbus-1
+PKGS     := x11 xext xrandr cairo pangocairo glib-2.0 dbus-1
 PKG_CFLAGS := $(shell $(PKG_CONF) --cflags $(PKGS))
 PKG_LIBS   := $(shell $(PKG_CONF) --libs $(PKGS))
 
@@ -25,6 +25,7 @@ SRCS := src/main.c \
         src/spring.c \
         src/config.c \
         src/audio_viz.c \
+        src/browsers.c \
         src/obstacles.c \
         src/notifications.c \
         src/mpv.c \
@@ -35,15 +36,7 @@ SRCS := src/main.c \
 
 OBJS := $(patsubst src/%.c,build/%.o,$(SRCS))
 
-TEST_SRCS := tests/test_all.c \
-             src/instance.c \
-             src/spring.c \
-             src/config.c \
-             src/audio_viz.c \
-             src/obstacles.c \
-             src/notifications.c \
-             src/mpv.c \
-             src/media.c
+TEST_SRCS := tests/test_all.c $(filter-out src/main.c,$(SRCS))
 
 .PHONY: all release test sanitize install uninstall clean size-check
 

@@ -33,6 +33,15 @@ bool xdi_is_launcher_name(const char *name) {
     return false;
 }
 
+int xdi_browser_clearance(xdi_rect_t browser, xdi_rect_t monitor,
+                          int island_x, int island_w, int bar_height) {
+    int top = browser.y - monitor.y;
+    if (browser.width < 200 || browser.height < bar_height ||
+        browser.x >= island_x + island_w || browser.x + browser.width <= island_x ||
+        top > 120 || top + bar_height <= 0) return 0;
+    return top + bar_height;
+}
+
 xdi_obstacle_result_t xdi_solve_obstacles(const xdi_window_info_t *wins, int count,
                                           xdi_rect_t monitor,
                                           int island_x, int island_w,
@@ -149,7 +158,7 @@ static bool window_has_atom(Display *dpy, Window w, Atom prop, Atom target) {
     bool found = false;
     if (XGetWindowProperty(dpy, w, prop, 0, 16, False, XA_ATOM,
                            &actual_type, &actual_fmt, &nitems, &bytes_after, &data) == Success &&
-        data) {
+        data && actual_fmt == 32) {
         Atom *atoms = (Atom *)data;
         for (unsigned long i = 0; i < nitems; i++) {
             if (atoms[i] == target) {
@@ -157,9 +166,55 @@ static bool window_has_atom(Display *dpy, Window w, Atom prop, Atom target) {
                 break;
             }
         }
-        XFree(data);
     }
+    if (data) XFree(data);
     return found;
+}
+
+static Window active_client(Display *dpy, Window root, Atom active, Window fallback) {
+    Atom type;
+    int format;
+    unsigned long count, remaining;
+    unsigned char *data = NULL;
+    Window client = None;
+    if (XGetWindowProperty(dpy, root, active, 0, 1, False, XA_WINDOW,
+                           &type, &format, &count, &remaining, &data) == Success &&
+        data && format == 32 && count == 1) {
+        client = *(Window *)data;
+    } else {
+        int revert;
+        XGetInputFocus(dpy, &client, &revert);
+        if (client == PointerRoot || client == root || client == None) client = fallback;
+    }
+    if (data) XFree(data);
+    return client;
+}
+
+static int browser_bars(Display *dpy, Window root, Window client,
+                        const xdi_window_info_t *candidate,
+                        Atom state, Atom fullscreen, xdi_rect_t monitor,
+                        int island_x, int island_w, int bar_height) {
+    if (client == candidate->win && candidate->override_redirect) return 0;
+    XClassHint ch;
+    if (client == None || !XGetClassHint(dpy, client, &ch)) return 0;
+    bool browser = xdi_is_browser(ch.res_class, ch.res_name);
+    if (ch.res_class) XFree(ch.res_class);
+    if (ch.res_name) XFree(ch.res_name);
+    if (!browser || window_has_atom(dpy, client, state, fullscreen)) return 0;
+
+    if (client == candidate->win)
+        return xdi_browser_clearance(candidate->rect, monitor, island_x, island_w, bar_height);
+
+    /* A reparenting WM puts WM_CLASS on the client, not its root-level frame. */
+    XWindowAttributes attr;
+    Window child;
+    xdi_rect_t rect;
+    if (!XGetWindowAttributes(dpy, client, &attr) || attr.map_state != IsViewable ||
+        attr.override_redirect || !XTranslateCoordinates(dpy, client, root, 0, 0,
+                                                        &rect.x, &rect.y, &child)) return 0;
+    rect.width = attr.width;
+    rect.height = attr.height;
+    return xdi_browser_clearance(rect, monitor, island_x, island_w, bar_height);
 }
 
 static void read_struts(Display *dpy, Window w, Atom atom_strut_partial, Atom atom_strut,
@@ -173,7 +228,7 @@ static void read_struts(Display *dpy, Window w, Atom atom_strut_partial, Atom at
 
     if (XGetWindowProperty(dpy, w, atom_strut_partial, 0, 12, False, XA_CARDINAL,
                            &actual_type, &actual_fmt, &nitems, &bytes_after, &data) == Success &&
-        data && nitems >= 12) {
+        data && actual_fmt == 32 && nitems >= 12) {
         unsigned long *s = (unsigned long *)data;
         /* s[2]=top, s[8]=top_start_x, s[9]=top_end_x */
         if (s[2] > 0 && (int)s[9] >= monitor.x && (int)s[8] <= monitor.x + monitor.width) {
@@ -194,7 +249,7 @@ static void read_struts(Display *dpy, Window w, Atom atom_strut_partial, Atom at
 
     if (XGetWindowProperty(dpy, w, atom_strut, 0, 4, False, XA_CARDINAL,
                            &actual_type, &actual_fmt, &nitems, &bytes_after, &data) == Success &&
-        data && nitems >= 4) {
+        data && actual_fmt == 32 && nitems >= 4) {
         unsigned long *s = (unsigned long *)data;
         if (s[2] > 0) *out_top = (int)s[2];
         if (s[3] > 0) *out_bottom = (int)s[3];
@@ -227,17 +282,29 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
 
     static Display *cached_dpy = NULL;
     static Atom atom_wtype = None, atom_dock = None, atom_strut_p = None, atom_strut = None, atom_wm_name = None;
+    static Atom active, state, fullscreen;
+    static int bar_height;
     if (cached_dpy != dpy) {
         atom_wtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
         atom_dock = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
         atom_strut_p = XInternAtom(dpy, "_NET_WM_STRUT_PARTIAL", False);
         atom_strut = XInternAtom(dpy, "_NET_WM_STRUT", False);
         atom_wm_name = XInternAtom(dpy, "_NET_WM_NAME", False);
+        active = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+        state = XInternAtom(dpy, "_NET_WM_STATE", False);
+        fullscreen = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
+        /* Browsers draw tabs, navigation and bookmarks inside one X11 window. */
+        const char *dpi = XGetDefault(dpy, "Xft", "dpi");
+        int scale = dpi ? atoi(dpi) : 0;
+        bar_height = scale > 96 && scale <= 384 ? 128 * scale / 96 : 128;
         cached_dpy = dpy;
     }
 
-    xdi_window_info_t *infos = calloc(nchildren, sizeof(xdi_window_info_t));
+    xdi_window_info_t local[32];
+    xdi_window_info_t *infos = nchildren <= sizeof(local) / sizeof(local[0])
+        ? local : calloc(nchildren, sizeof(*infos));
     int count = 0;
+    xdi_window_info_t candidate = {0};
 
     if (infos) {
         for (unsigned int i = 0; i < nchildren; i++) {
@@ -247,11 +314,24 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
             XWindowAttributes attr;
             if (!XGetWindowAttributes(dpy, w, &attr)) continue;
             if (attr.map_state != IsViewable || attr.class == InputOnly) continue;
+            if (attr.width < 40 || attr.height < 8) continue;
 
             /* Fast spatial pre-filter: only inspect windows near top or bottom of monitor */
             bool near_top = (attr.y <= monitor.y + 160);
             bool near_bot = (attr.y + attr.height >= monitor.y + monitor.height - 160);
             if (!near_top && !near_bot && !attr.override_redirect) continue;
+
+            /* XQueryTree is ordered bottom to top. Use the last overlapping
+               window as a fallback on bare X servers without focus hints. */
+            if (avoid_obstacles && near_top &&
+                attr.height >= bar_height && attr.width >= 200 &&
+                attr.x < island_x + island_w && attr.x + attr.width > island_x) {
+                candidate.win = w;
+                candidate.override_redirect = attr.override_redirect;
+                candidate.rect = (xdi_rect_t){attr.x + attr.border_width, attr.y + attr.border_width,
+                                               attr.width, attr.height};
+            }
+            if (attr.height >= monitor.height - 20) continue;
 
             xdi_window_info_t info;
             memset(&info, 0, sizeof(info));
@@ -263,7 +343,8 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
             info.override_redirect = (attr.override_redirect != 0);
 
             XClassHint ch;
-            if (XGetClassHint(dpy, w, &ch)) {
+            bool can_launch = avoid_obstacles && attr.height <= monitor.height / 2;
+            if (can_launch && XGetClassHint(dpy, w, &ch)) {
                 if ((ch.res_name && xdi_is_launcher_name(ch.res_name)) ||
                     (ch.res_class && xdi_is_launcher_name(ch.res_class))) {
                     info.is_launcher = true;
@@ -272,7 +353,7 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
                 if (ch.res_class) XFree(ch.res_class);
             }
 
-            if (!info.is_launcher) {
+            if (can_launch && !info.is_launcher) {
                 Atom actual_type = None;
                 int actual_fmt = 0;
                 unsigned long nitems = 0, bytes_after = 0;
@@ -288,7 +369,7 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
             }
 
             if (avoid_panels) {
-                info.is_dock = window_has_atom(dpy, w, atom_wtype, atom_dock);
+                info.is_dock = attr.height <= 120 && window_has_atom(dpy, w, atom_wtype, atom_dock);
                 read_struts(dpy, w, atom_strut_p, atom_strut, monitor,
                             &info.strut_top, &info.strut_bottom);
             }
@@ -298,12 +379,19 @@ xdi_obstacle_result_t xdi_detect_obstacles(Display *dpy, Window root,
     }
 
     XFree(children);
-    XSync(dpy, False);
+    xdi_obstacle_result_t res = empty;
+    if (count > 0) {
+        res = xdi_solve_obstacles(infos, count, monitor, island_x, island_w,
+                                  avoid_obstacles, avoid_panels);
+    }
+    if (infos != local) free(infos);
+    if (candidate.win != None) {
+        Window client = active_client(dpy, root, active, candidate.win);
+        int bars = browser_bars(dpy, root, client, &candidate, state, fullscreen, monitor,
+                                island_x, island_w, bar_height);
+        /* Never stack the island below the browser covering the page. */
+        if (bars > res.top_clearance) res.top_clearance = bars;
+    }
     XSetErrorHandler(old_handler);
-
-    xdi_obstacle_result_t res = xdi_solve_obstacles(infos, count, monitor,
-                                                    island_x, island_w,
-                                                    avoid_obstacles, avoid_panels);
-    free(infos);
     return res;
 }
