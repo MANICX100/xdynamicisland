@@ -172,6 +172,21 @@ static int row_at_y(int y) {
     return r;
 }
 
+static bool is_toggle(int row) {
+    switch (row) {
+        case ROW_ALWAYS_ON_TOP:
+        case ROW_AVOID_OBSTACLES:
+        case ROW_AVOID_PANELS:
+        case ROW_FREE_MOVEMENT:
+        case ROW_REAL_AUDIO:
+        case ROW_SPIN_ART:
+        case ROW_HIDE_IDLE:
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool xdi_settings_handle_event(xdi_settings_ui_t *s, const XEvent *ev) {
     if (!s || !s->open || ev->xany.window != s->win) return false;
 
@@ -213,7 +228,13 @@ bool xdi_settings_handle_event(xdi_settings_ui_t *s, const XEvent *ev) {
     int row = row_at_y(ev->xbutton.y);
     if (row < 0) return false;
 
-    int dir = (ev->xbutton.button == 3 || ev->xbutton.button == 5) ? -1 : 1;
+    /* X11 reports each wheel notch as a button press. Scrolling may cycle a
+       value but must never flip a toggle. Ignore middle, tilt and side buttons. */
+    unsigned int button = ev->xbutton.button;
+    bool wheel = button == Button4 || button == Button5;
+    if (button != Button1 && button != Button3 && (!wheel || is_toggle(row))) return false;
+
+    int dir = (button == Button3 || button == Button5) ? -1 : 1;
     bool changed = true;
 
     switch (row) {

@@ -82,7 +82,7 @@ xdynamicisland &
   - The island recognizes [WebBrowser desktop entries](https://specifications.freedesktop.org/menu/latest/additional-category-registry.html) by desktop ID, name or [StartupWMClass](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html). It also recognizes common browser classes including Vivaldi, Chrome and Firefox. Restart the island after installing a new browser to refresh the list.
   - Browser bars share a single X11 window. The island reserves 128 pixels at 96 DPI, scaled up with `Xft.dpi`, plus **Obstacle Gap**. Hidden bars can leave extra space. Increase the gap for taller browser layouts.
 - **Free movement** is off by default. Enable it in Settings, then left-drag the island anywhere on the selected monitor. Releasing saves the position. Automatic adjustments are temporary. Disable free movement to return to the preset, or choose a new **Screen Position** to clear the saved point.
-- **Built-in Native Settings Window** — Zero GTK/Qt bloat! Click the gear icon (`⚙`), right-click the island, or run `xdynamicisland --settings` for instant live-applied settings saved to `~/.config/xdynamicisland/config.ini`.
+- **Built-in Native Settings Window** — Zero GTK/Qt bloat! Click the gear icon (`⚙`), right-click the island, or run `xdynamicisland --settings` for instant live-applied settings saved to `~/.config/xdynamicisland/config.ini`. Click to change on/off settings. The mouse wheel only cycles values.
 
 ---
 

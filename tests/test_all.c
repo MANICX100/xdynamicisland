@@ -12,6 +12,7 @@
 #include "mpv.h"
 #include "notifications.h"
 #include "obstacles.h"
+#include "settings_ui.h"
 #include "spring.h"
 #include "ui.h"
 
@@ -404,6 +405,49 @@ static void test_drag_and_click(void) {
     ASSERT_EQ_INT(cfg.free_y, 566);
 }
 
+static bool settings_press(xdi_settings_ui_t *s, int row, unsigned int button) {
+    XEvent ev = {0};
+    ev.type = ButtonPress;
+    ev.xbutton.window = s->win;
+    ev.xbutton.button = button;
+    ev.xbutton.x = 100;
+    ev.xbutton.y = 66 + row * 38 + 19;
+    return xdi_settings_handle_event(s, &ev);
+}
+
+static void test_settings_wheel_never_flips_toggles(void) {
+    char path[] = "/tmp/xdi_test_settings_XXXXXX";
+    int fd = mkstemp(path);
+    ASSERT_TRUE(fd >= 0);
+    close(fd);
+
+    xdi_config_t cfg, before, saved;
+    xdi_config_defaults(&cfg);
+    before = cfg;
+    xdi_settings_ui_t s = {.open = true, .win = 1, .cfg = &cfg};
+    snprintf(s.config_path, sizeof(s.config_path), "%s", path);
+
+    /* Rows holding on/off settings, in display order. */
+    static const int toggles[] = {0, 1, 2, 5, 7, 8, 9};
+    for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
+        for (unsigned int button = 1; button <= 9; button++) {
+            if (button == 1 || button == 3) continue;
+            ASSERT_TRUE(!settings_press(&s, toggles[i], button));
+        }
+    }
+    ASSERT_TRUE(memcmp(&cfg, &before, sizeof(cfg)) == 0);
+
+    /* Clicks still toggle and save. The wheel still adjusts numeric values. */
+    ASSERT_TRUE(settings_press(&s, 1, Button1) && !cfg.avoid_obstacles);
+    xdi_config_defaults(&saved);
+    ASSERT_TRUE(xdi_config_load(&saved, path) && !saved.avoid_obstacles);
+    ASSERT_TRUE(settings_press(&s, 1, Button3) && cfg.avoid_obstacles);
+    ASSERT_TRUE(settings_press(&s, 10, Button4));
+    ASSERT_EQ_INT(cfg.margin, before.margin + 4);
+    ASSERT_TRUE(!settings_press(&s, 10, 6));
+    unlink(path);
+}
+
 static void test_wpctl_volume_parser(void) {
     double vol = 0.0;
     bool muted = false;
@@ -615,6 +659,7 @@ int main(void) {
     RUN_TEST(test_browser_detection);
     RUN_TEST(test_browser_geometry);
     RUN_TEST(test_drag_and_click);
+    RUN_TEST(test_settings_wheel_never_flips_toggles);
     RUN_TEST(test_wpctl_volume_parser);
     RUN_TEST(test_player_prioritization);
     RUN_TEST(test_instance_pid_parsing_and_lock);

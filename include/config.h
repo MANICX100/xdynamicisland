@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define XDI_VERSION "1.2.0"
+#define XDI_VERSION "1.2.1"
 
 typedef enum {
     XDI_POS_TOP_CENTER = 0,
